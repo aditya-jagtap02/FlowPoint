@@ -1,0 +1,21 @@
+{
+  "name": "flowpilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FlowPilot — Subscription-based website auditing SaaS platform",
+  "scripts": {
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "start": "npm --prefix server run start",
+    "build": "npm --prefix client run build",
+    "lint": "npm --prefix server run lint && npm --prefix client run lint",
+    "test:e2e": "npm --prefix client run test:e2e",
+    "test:e2e:ui": "npm --prefix client run test:e2e:ui",
+    "test:e2e:headed": "npm --prefix client run test:e2e:headed",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

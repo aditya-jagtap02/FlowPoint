@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm --prefix server ci
+
+      - name: Install frontend dependencies
+        run: npm --prefix client ci
+
+      - name: Run backend ESLint
+        run: npm --prefix server run lint
+
+      - name: Run frontend ESLint
+        run: npm --prefix client run lint
+
+      - name: Run backend test suite
+        env:
+          NODE_ENV: test
+          JWT_ACCESS_SECRET: ci-test-access-secret-minimum-32-characters-long
+          JWT_REFRESH_SECRET: ci-test-refresh-secret-minimum-32-characters-long
+          CLIENT_URL: http://localhost:5173
+          BILLING_PROVIDER: mock
+          AI_PROVIDER: mock
+          AI_MODEL: gpt-4o-mini
+        run: npm --prefix server test
+
+      - name: Run frontend Vitest suite
+        env:
+          NODE_ENV: test
+        run: npm --prefix client test
+
+      - name: Build frontend production bundle
+        env:
+          VITE_API_URL: https://api.flowpilot.example/api
+        run: npm --prefix client run build
+
+  e2e:
+    needs: verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm --prefix server ci
+
+      - name: Install frontend dependencies
+        run: npm --prefix client ci
+
+      - name: Install Playwright Chromium & system dependencies
+        run: npx --prefix client playwright install --with-deps chromium
+
+      - name: Run Playwright browser E2E suite
+        env:
+          CI: 'true'
+          NODE_ENV: test
+          FLOWPILOT_E2E_FIXTURE_MODE: 'true'
+          BILLING_PROVIDER: mock
+          AI_PROVIDER: mock
+          AI_MODEL: gpt-4o-mini
+        run: npm run test:e2e
+
+      - name: Upload Playwright reports & traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            client/playwright-report/
+            client/test-results/
+          retention-days: 7
