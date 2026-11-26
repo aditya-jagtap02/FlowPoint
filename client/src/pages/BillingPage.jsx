@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, CreditCard, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, CreditCard, RefreshCw, XCircle } from 'lucide-react';
+import { DemoCheckoutModal } from '../components/billing/DemoCheckoutModal';
 import {
   cancelSubscriptionRequest,
   changePlanRequest,
@@ -52,6 +54,7 @@ const loadRazorpayCheckoutScript = () =>
   });
 
 export default function BillingPage() {
+  const navigate = useNavigate();
   const [plans, setPlans] = useState([]);
   const [billingData, setBillingData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -224,40 +227,64 @@ export default function BillingPage() {
     }
   };
 
-  const handleMockOutcome = async (outcome) => {
-    if (!activeCheckout) {
-      return;
-    }
+  const handleMockSubmitPayment = async ({ orderId, outcome, failureReason }) => {
     setError('');
     setFeedback(null);
-    setBusyAction(`mock:${outcome}`);
 
-    try {
-      const res = await mockCompleteCheckoutRequest({
-        orderId: activeCheckout.orderId,
-        outcome,
-        failureReason:
-          outcome === 'failure' ? 'Simulated test payment failure from checkout modal' : undefined,
+    const res = await mockCompleteCheckoutRequest({
+      orderId,
+      outcome,
+      failureReason:
+        outcome === 'failure'
+          ? failureReason || 'Simulated demo payment failure from checkout modal'
+          : undefined,
+    });
+    if (!isMountedRef.current) return res;
+    applyBillingResponse(res);
+    return res;
+  };
+
+  const handleMockRetryOrder = async (planId) => {
+    const res = await checkoutRequest(planId);
+    if (!isMountedRef.current) return null;
+    setActiveCheckout(res.checkout);
+    return res.checkout;
+  };
+
+  const handleCloseDemoCheckout = (closeReason) => {
+    const planName = activeCheckout?.planName || billingData?.planDetails?.name || 'Paid';
+    const currentEnd = billingData?.subscription?.currentPeriodEnd;
+    setActiveCheckout(null);
+
+    if (closeReason === 'success') {
+      setFeedback({
+        type: 'success',
+        message: `Simulated payment succeeded. ${planName} access is active until ${formatDate(currentEnd)}.`,
       });
-      applyBillingResponse(res);
-      setActiveCheckout(null);
-
-      if (res.paymentStatus === 'captured') {
-        setFeedback({
-          type: 'success',
-          message: `Test payment succeeded. ${res.planDetails.name} access is active until ${formatDate(res.subscription.currentPeriodEnd)}.`,
-        });
-      } else {
-        setFeedback({
-          type: 'error',
-          message: `Payment failed: ${res.failureReason}. Your subscription remains unchanged.`,
-        });
-      }
-    } catch (err) {
-      setError(err.message || 'Unable to process mock checkout outcome.');
-    } finally {
-      setBusyAction('');
+      return;
     }
+
+    if (closeReason === 'failure') {
+      setFeedback({
+        type: 'error',
+        message: 'Simulated payment was unsuccessful. Your subscription remains unchanged.',
+      });
+      return;
+    }
+
+    // Refresh silently so pending attempts remain reflected in Payment History.
+    getSubscriptionRequest()
+      .then((subRes) => {
+        if (isMountedRef.current) {
+          applyBillingResponse(subRes);
+        }
+      })
+      .catch(() => {});
+
+    setFeedback({
+      type: 'error',
+      message: 'Checkout was closed before payment was completed. Your subscription remains unchanged.',
+    });
   };
 
   const handleConfirmCancel = async () => {
@@ -550,50 +577,16 @@ export default function BillingPage() {
       </section>
 
       {activeCheckout && (
-        <section className="rounded-lg border border-indigo-200 bg-indigo-50 p-6">
-          <div className="flex items-center gap-2 text-indigo-900">
-            <ShieldCheck className="h-5 w-5" />
-            <h2 className="text-base font-semibold">
-              Mock Test Checkout — {activeCheckout.planName} Plan (30 Days)
-            </h2>
-          </div>
-          <p className="mt-1 text-sm text-indigo-800">
-            Order <span className="font-mono">{activeCheckout.orderId}</span> created in{' '}
-            <span className="font-medium">mock</span> billing mode. Amount:{' '}
-            <strong>₹{(activeCheckout.amount / 100).toLocaleString('en-IN')}</strong>.
-            Subscriptions activate only after backend payment verification.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => handleMockOutcome('success')}
-              disabled={Boolean(busyAction)}
-              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {busyAction === 'mock:success'
-                ? 'Verifying...'
-                : 'Complete Test Payment (Success)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMockOutcome('failure')}
-              disabled={Boolean(busyAction)}
-              className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
-            >
-              {busyAction === 'mock:failure'
-                ? 'Recording failure...'
-                : 'Simulate Payment Failure'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveCheckout(null)}
-              disabled={Boolean(busyAction)}
-              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Dismiss
-            </button>
-          </div>
-        </section>
+        <DemoCheckoutModal
+          checkoutOrder={activeCheckout}
+          onSubmitPayment={handleMockSubmitPayment}
+          onRetryOrder={handleMockRetryOrder}
+          onClose={handleCloseDemoCheckout}
+          onGoToDashboard={() => {
+            setActiveCheckout(null);
+            navigate('/dashboard');
+          }}
+        />
       )}
 
       <section>
@@ -649,7 +642,7 @@ export default function BillingPage() {
                     <button
                       type="button"
                       onClick={() => handleStartCheckout(plan.id)}
-                      disabled={Boolean(busyAction)}
+                      disabled={Boolean(busyAction || activeCheckout)}
                       className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
                     >
                       {busyAction === `checkout:${plan.id}`

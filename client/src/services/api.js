@@ -10,7 +10,11 @@ export const resolveApiBaseUrl = ({
       'Missing required VITE_API_URL environment variable for production deployment.'
     );
   }
-  return trimmed || 'http://localhost:5000/api';
+  if (!trimmed) {
+    return 'http://localhost:5000/api';
+  }
+  // Backend routes are mounted strictly under /api, so bare origin URLs must preserve the /api prefix.
+  return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
 };
 
 const API_BASE_URL = resolveApiBaseUrl();
@@ -91,7 +95,8 @@ export const configureAuthInterceptors = (handlers) => {
     async (error) => {
       const originalRequest = error.config;
       const status = error.response?.status;
-      const requestPath = (originalRequest?.url || '').split('?')[0];
+      const rawPath = (originalRequest?.url || '').split('?')[0];
+      const requestPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
       const shouldBypassRefresh = AUTH_BYPASS_PATHS.some(
         (path) => requestPath === path || requestPath.endsWith(path)
       );

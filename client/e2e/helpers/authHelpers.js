@@ -37,10 +37,19 @@ export const upgradeToProViaUi = async (page) => {
   await expect(page.getByRole('heading', { name: 'Subscription & Billing' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Upgrade to Pro' }).click();
-  await expect(page.getByRole('heading', { name: /Mock Test Checkout — Pro Plan/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Complete Test Payment (Success)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'FlowPilot Checkout' })).toBeVisible();
 
-  await expect(page.getByRole('status')).toContainText(/Test payment succeeded\. Pro access is active/i);
+  await dialog.getByRole('tab', { name: /UPI/i }).click();
+  await dialog.getByLabel(/UPI ID/i).fill('demo@upi');
+  await dialog.getByRole('button', { name: /Verify & Continue/i }).click();
+  await dialog.getByRole('button', { name: /Pay ₹1,999/i }).click();
+
+  await expect(dialog.getByRole('heading', { name: 'Payment Successful' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('status')).toContainText(/Simulated payment succeeded\. Pro access is active/i);
 };
 
 export const addWebsiteViaUi = async (page, { name, url }) => {

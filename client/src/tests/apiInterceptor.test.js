@@ -257,7 +257,7 @@ describe('Axios 401 refresh interceptor & error normalization', () => {
     expect(currentToken).toBe('fresh-token');
   });
 
-  it('requires VITE_API_URL in production without localhost fallback and normalizes trailing slash', () => {
+  it('requires VITE_API_URL in production without localhost fallback and preserves /api prefix', () => {
     expect(() => resolveApiBaseUrl({ viteApiUrl: '', isProd: true })).toThrow(
       /VITE_API_URL/
     );
@@ -267,8 +267,41 @@ describe('Axios 401 refresh interceptor & error normalization', () => {
     expect(
       resolveApiBaseUrl({ viteApiUrl: 'https://api.flowpilot.app/api/', isProd: true })
     ).toBe('https://api.flowpilot.app/api');
+    expect(
+      resolveApiBaseUrl({ viteApiUrl: 'https://api.flowpilot.app', isProd: true })
+    ).toBe('https://api.flowpilot.app/api');
+    expect(
+      resolveApiBaseUrl({ viteApiUrl: 'https://api.flowpilot.app/', isProd: true })
+    ).toBe('https://api.flowpilot.app/api');
+    expect(resolveApiBaseUrl({ viteApiUrl: '/api/', isProd: true })).toBe('/api');
     expect(resolveApiBaseUrl({ viteApiUrl: '', isProd: false })).toBe(
       'http://localhost:5000/api'
     );
+  });
+
+  it('resolves login and refresh requests to /api/auth/* without losing /api to leading slashes', () => {
+    const bareOriginClient = axios.create({
+      baseURL: resolveApiBaseUrl({ viteApiUrl: 'https://api.flowpilot.app', isProd: true }),
+      withCredentials: true,
+    });
+    const apiPrefixClient = axios.create({
+      baseURL: resolveApiBaseUrl({ viteApiUrl: 'https://api.flowpilot.app/api/', isProd: true }),
+      withCredentials: true,
+    });
+
+    expect(bareOriginClient.getUri({ url: '/auth/login' })).toBe(
+      'https://api.flowpilot.app/api/auth/login'
+    );
+    expect(bareOriginClient.getUri({ url: '/auth/refresh' })).toBe(
+      'https://api.flowpilot.app/api/auth/refresh'
+    );
+    expect(apiPrefixClient.getUri({ url: '/auth/login' })).toBe(
+      'https://api.flowpilot.app/api/auth/login'
+    );
+    expect(apiPrefixClient.getUri({ url: '/auth/refresh' })).toBe(
+      'https://api.flowpilot.app/api/auth/refresh'
+    );
+    expect(api.defaults.withCredentials).toBe(true);
+    expect(api.defaults.headers['X-Requested-With']).toBe('XMLHttpRequest');
   });
 });
